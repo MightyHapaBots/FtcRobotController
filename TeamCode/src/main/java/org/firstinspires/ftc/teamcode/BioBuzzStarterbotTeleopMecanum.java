@@ -76,7 +76,6 @@ public class BioBuzzStarterbotTeleopMecanum extends OpMode {
     public final int DEFAULT_LAUNCHER_VELOCITY = 1250; //2678 RPM
 
     public int launcherTargetVelocity;
-    public int launcherMinVelocity;
 
 
     /*
@@ -181,7 +180,6 @@ public class BioBuzzStarterbotTeleopMecanum extends OpMode {
     @Override
     public void start() {
         launcherTargetVelocity = DEFAULT_LAUNCHER_VELOCITY;
-        launcherMinVelocity = launcherTargetVelocity - 50;
     }
 
     /*
@@ -235,6 +233,8 @@ public class BioBuzzStarterbotTeleopMecanum extends OpMode {
         telemetry.addData("Motors", "left (%.2f), right (%.2f)", leftFrontPower, rightFrontPower);
         telemetry.addData("Triggers", "left (%.2f, right (%.2f)",gamepad1.left_trigger, gamepad1.right_trigger);
         telemetry.addData("launcher", "%.2f", launcher.getVelocity());
+        telemetry.addData("launcher Target Velocity", "%.2f", launcherTargetVelocity);
+
 
     }
 
@@ -272,6 +272,16 @@ public class BioBuzzStarterbotTeleopMecanum extends OpMode {
     }
 
     void launch() {
+        if (gamepad1.dpad_up) {
+            launcherTargetVelocity = launcherTargetVelocity + 50;
+            // set launcher target velocity higher
+        } else if (gamepad1.dpad_down) {
+            launcherTargetVelocity = launcherTargetVelocity - 50;
+            // set launcher target velocity lower
+        }
+
+
+
         /*
          * Calling gamepad1.right_bumper returns a boolean which will be true if the bumper is
          * held down, and false if it is not. Notably, this will continue to be true for every
