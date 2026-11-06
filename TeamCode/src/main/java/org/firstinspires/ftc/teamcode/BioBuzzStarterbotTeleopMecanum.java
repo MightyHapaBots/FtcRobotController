@@ -24,6 +24,7 @@ package org.firstinspires.ftc.teamcode;
 
 import static com.qualcomm.robotcore.hardware.DcMotor.ZeroPowerBehavior.BRAKE;
 
+import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.CRServo;
@@ -62,6 +63,7 @@ public class BioBuzzStarterbotTeleopMecanum extends OpMode {
     private CRServo rightIntakeServo = null;
     private CRServo windmillServo = null;
 
+    private Limelight3A limelight;
 
     /*
      * These two variables are used to control the velocity of the launcher motor.
@@ -74,6 +76,7 @@ public class BioBuzzStarterbotTeleopMecanum extends OpMode {
      * enough to make a successful throw.
      */
     public final int DEFAULT_LAUNCHER_VELOCITY = 1250; //2678 RPM
+    public final int LAUNCHER_VELOCITY_DELTA = 1;
 
     public int launcherTargetVelocity;
 
@@ -149,6 +152,7 @@ public class BioBuzzStarterbotTeleopMecanum extends OpMode {
 
         /*
          * set Feeders to an initial value to initialize the servo controller
+         *
          */
         leftIntakeServo.setPower(0);
         rightIntakeServo.setPower(0);
@@ -160,6 +164,13 @@ public class BioBuzzStarterbotTeleopMecanum extends OpMode {
          */
         rightIntakeServo.setDirection(DcMotorSimple.Direction.REVERSE);
         windmillServo.setDirection(DcMotorSimple.Direction.REVERSE);
+
+        /*
+         * Initialize the Limelight3A Vision Sensor.
+         */
+        limelight = hardwareMap.get(Limelight3A.class, "limelight");
+        limelight.pipelineSwitch(0);
+        limelight.start();
 
         /*
          * Tell the driver that initialization is complete.
@@ -273,10 +284,10 @@ public class BioBuzzStarterbotTeleopMecanum extends OpMode {
 
     void launch() {
         if (gamepad1.dpad_up) {
-            launcherTargetVelocity = launcherTargetVelocity + 50;
+            launcherTargetVelocity = launcherTargetVelocity + LAUNCHER_VELOCITY_DELTA;
             // set launcher target velocity higher
         } else if (gamepad1.dpad_down) {
-            launcherTargetVelocity = launcherTargetVelocity - 50;
+            launcherTargetVelocity = launcherTargetVelocity - LAUNCHER_VELOCITY_DELTA;
             // set launcher target velocity lower
         }
 
