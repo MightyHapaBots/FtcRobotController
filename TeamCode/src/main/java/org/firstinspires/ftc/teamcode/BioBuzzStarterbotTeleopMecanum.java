@@ -37,6 +37,7 @@ import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 
 import org.firstinspires.ftc.robotcore.external.navigation.Pose3D;
 
+import java.util.Comparator;
 import java.util.List;
 
 /*
@@ -85,6 +86,10 @@ public class BioBuzzStarterbotTeleopMecanum extends OpMode {
     public final int LAUNCHER_VELOCITY_DELTA = 1;
 
     public int launcherTargetVelocity;
+
+    public final double MAX_HIVE_TA = 0.37;
+
+    //X Ranges from -11 to +2, Y ranges at about 5.6
 
 
     /*
@@ -335,8 +340,10 @@ public class BioBuzzStarterbotTeleopMecanum extends OpMode {
 
             // Access Apriltag results
             List<LLResultTypes.FiducialResult> fiducialResults = result.getFiducialResults();
+            fiducialResults.sort(Comparator.comparingInt(LLResultTypes.FiducialResult::getFiducialId));
             for (LLResultTypes.FiducialResult fr : fiducialResults) {
-                telemetry.addData("Apriltag", "ID: %d, Family: %s, X: %.2f, Y: %.2f", fr.getFiducialId(), fr.getFamily(), fr.getTargetXDegrees(), fr.getTargetYDegrees());
+                telemetry.addData("Apriltag", "ID: %d, X: %.2f, Y: %.2f, A: %.2f", fr.getFiducialId(), fr.getTargetXDegrees(), fr.getTargetYDegrees(), fr.getCameraPoseTargetSpace());
+                //family is Apriltag Classic 36h11
             }
 
         }
