@@ -88,7 +88,7 @@ public class BioBuzzTeleOp extends OpMode {
      */
     @Override
     public void init_loop() {
-        limelightTelemetry();
+        // limelightTelemetry();
     }
     /*
      * Code to run ONCE when the driver hits START
@@ -103,7 +103,7 @@ public class BioBuzzTeleOp extends OpMode {
      */
     @Override
     public void loop() {
-        limelightTelemetry();
+        // limelightTelemetry();
         /*
          * Here we call a function called mecanumDrive. The mecanumDrive function takes the input from
          * the joysticks, and applies power to the drive motors to move the robot as requested
