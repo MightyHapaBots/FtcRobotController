@@ -1,0 +1,4 @@
+Modes for the robot
+teleop
+2 modes for auto 1 for parking 1 for shooting
+start names w debug
