@@ -1,179 +1,734 @@
-/*   MIT License
- *   Copyright (c) [2026] [Base 10 Assets, LLC]
- *
- *   Permission is hereby granted, free of charge, to any person obtaining a copy
- *   of this software and associated documentation files (the "Software"), to deal
- *   in the Software without restriction, including without limitation the rights
- *   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
- *   copies of the Software, and to permit persons to whom the Software is
- *   furnished to do so, subject to the following conditions:
-
- *   The above copyright notice and this permission notice shall be included in all
- *   copies or substantial portions of the Software.
-
- *   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- *   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- *   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
- *   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- *   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- *   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
- *   SOFTWARE.
- */
-
 package org.firstinspires.ftc.teamcode.competition;
-
-import static com.qualcomm.robotcore.hardware.DcMotor.ZeroPowerBehavior.BRAKE;
 
 import com.qualcomm.hardware.limelightvision.LLResult;
 import com.qualcomm.hardware.limelightvision.LLResultTypes;
+import com.qualcomm.hardware.limelightvision.LLStatus;
 import com.qualcomm.hardware.limelightvision.Limelight3A;
+
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
-import com.qualcomm.robotcore.hardware.CRServo;
-import com.qualcomm.robotcore.hardware.DcMotor;
-import com.qualcomm.robotcore.hardware.DcMotorEx;
-import com.qualcomm.robotcore.hardware.DcMotorSimple;
-import com.qualcomm.robotcore.hardware.PIDFCoefficients;
+
+import org.firstinspires.ftc.robotcore.external.navigation.Pose3D;
 
 import org.firstinspires.ftc.teamcode.util.RobotHardware;
 
-import java.util.Comparator;
 import java.util.List;
 
-/*
- * This file includes a teleop (driver-controlled) file for the goBILDA® StarterBot with Mecanum
- * Wheels for the 2026-2027 FIRST® Tech Challenge. On top of a mecanum wheel drivetrain, it uses
- * one motor driving an intake roller, two servos which pull elements out of corners, and a high-speed
- * launcher motor.
- *
- * Likely the most niche concept we'll use in this example is closed-loop motor velocity control.
- * This control method reads the current speed as reported by the motor's encoder and applies a varying
- * amount of power to reach, and then hold a target velocity. The FTC SDK calls this control method
- * "RUN_USING_ENCODER". This contrasts to the default "RUN_WITHOUT_ENCODER" where you control the power
- * applied to the motor directly.
- * Since the dynamics of a launcher wheel system varies greatly from those of most other FTC mechanisms,
- * we will also need to adjust the "PIDF" coefficients with some that are a better fit for our application.
- */
+@TeleOp(name = "BioBuzzTeleOpLimelight", group = "Competition")
 
-@TeleOp(name = "BioBuzzTeleOp", group = "Competition")
 public class BioBuzzTeleOp extends OpMode {
-    private Limelight3A limelight;
+
+    // ==========================================
+    // ROBOT HARDWARE
+    // ==========================================
+
     private RobotHardware robotHardware;
+    private Limelight3A limelight;
 
-    public final double MAX_HIVE_TA = 0.37;
+    // ==========================================
+    // ALLIANCE SELECTION
+    // ==========================================
 
-    //X Ranges from -11 to +2, Y ranges at about 5.6
+    private enum Alliance {
+        RED,
+        BLUE
+    }
 
-    /*
-     * Code to run ONCE when the driver hits INIT
-     */
+    private Alliance selectedAlliance = Alliance.RED;
+
+    // BioBuzz scoring-cell AprilTag IDs
+    private static final int RED_TAG_FIRST = 30;
+    private static final int RED_TAG_LAST = 37;
+
+    private static final int BLUE_TAG_FIRST = 38;
+    private static final int BLUE_TAG_LAST = 45;
+
+    // ==========================================
+    // LIMELIGHT CONFIGURATION
+    // ==========================================
+
+    // Set this to the actual AprilTag pipeline index
+    // configured in your Limelight.
+    private static final int APRILTAG_PIPELINE = 0;
+
+    // ==========================================
+    // AUTOMATIC ALIGNMENT SETTINGS
+    // ==========================================
+
+    private static final double TX_TOLERANCE = 1.5;
+
+    private static final double TURN_KP = 0.015;
+
+    private static final double DRIVE_KP = 0.025;
+
+    private static final double MAX_TURN = 0.25;
+
+    private static final double MAX_FORWARD = 0.20;
+
+    private static final double MAX_TX_FOR_APPROACH = 8.0;
+
+    private static final double DRIVE_DEADBAND = 0.15;
+
+    // Change to +1.0 if testing proves that
+    // the initial rotation direction is reversed.
+    private static final double TURN_SIGN = -1.0;
+
+    // ==========================================
+    // VISION DATA
+    // ==========================================
+
+    private boolean targetVisible = false;
+
+    private int detectedTagID = -1;
+
+    private double rawTX = 0.0;
+
+    private double correctedTX = 0.0;
+
+    private double targetZInches = Double.NaN;
+
+    private double targetArea = 0.0;
+
+    private boolean correctPipeline = false;
+
+    // ==========================================
+    // AUTOMATIC MODE
+    // ==========================================
+
+    private boolean autoHiveEnabled = false;
+
+    private boolean previousAutoButton = false;
+
+    private boolean previousRedButton = false;
+
+    private boolean previousBlueButton = false;
+
+    // ==========================================
+    // TAG CALIBRATION
+    // ==========================================
+
+    private static class TagCalibration {
+
+        final double txCorrectionDegrees;
+
+        final double stopTagZInches;
+
+        TagCalibration(
+                double txCorrectionDegrees,
+                double stopTagZInches) {
+
+            this.txCorrectionDegrees = txCorrectionDegrees;
+
+            this.stopTagZInches = stopTagZInches;
+        }
+    }
+
+    private TagCalibration getTagCalibration(int id) {
+
+        switch (id) {
+
+            // RED SCORING CELL
+
+            case 30:
+                return new TagCalibration(0.0, Double.NaN);
+
+            case 31:
+                return new TagCalibration(0.0, Double.NaN);
+
+            case 32:
+                return new TagCalibration(0.0, Double.NaN);
+
+            case 33:
+                return new TagCalibration(0.0, Double.NaN);
+
+
+            // BLUE SCORING CELL
+
+            case 42:
+                return new TagCalibration(0.0, Double.NaN);
+
+            case 43:
+                return new TagCalibration(0.0, Double.NaN);
+
+            case 44:
+                return new TagCalibration(0.0, Double.NaN);
+
+            case 45:
+                return new TagCalibration(0.0, Double.NaN);
+
+            default:
+                return new TagCalibration(0.0, Double.NaN);
+        }
+    }
+
+    // ==========================================
+    // INITIALIZATION
+    // ==========================================
+
     @Override
     public void init() {
+
         robotHardware = new RobotHardware(hardwareMap);
-        /*
-         * Initialize the Limelight3A Vision Sensor.
-         */
-        limelight = hardwareMap.get(Limelight3A.class, "limelight");
-        limelight.pipelineSwitch(0);
+
+        limelight = hardwareMap.get(
+                Limelight3A.class,
+                "limelight"
+        );
+
+        telemetry.setMsTransmissionInterval(11);
+
+        limelight.pipelineSwitch(APRILTAG_PIPELINE);
+
         limelight.start();
 
-        /*
-         * Tell the driver that initialization is complete.
-         */
         telemetry.addData("Status", "Initialized");
+
+        telemetry.addData(
+                "Limelight",
+                "Starting"
+        );
+
+        telemetry.addData(
+                "AprilTag Pipeline",
+                APRILTAG_PIPELINE
+        );
+
+        telemetry.update();
     }
 
-    /*
-     * Code to run REPEATEDLY after the driver hits INIT, but before they hit START
-     */
+    // ==========================================
+    // INITIALIZATION LOOP
+    // ==========================================
+
     @Override
     public void init_loop() {
-        // limelightTelemetry();
+
+        updateAllianceSelection();
+
+        LLStatus status = limelight.getStatus();
+
+        telemetry.addData(
+                "Status",
+                "READY"
+        );
+
+        telemetry.addData(
+                "Alliance",
+                selectedAlliance
+        );
+
+        telemetry.addData(
+                "Alliance Selection",
+                "Gamepad 2 X = RED | B = BLUE"
+        );
+
+        if (status != null) {
+
+            telemetry.addData(
+                    "Pipeline",
+                    status.getPipelineIndex()
+            );
+
+            telemetry.addData(
+                    "Limelight FPS",
+                    "%.1f",
+                    status.getFps()
+            );
+        }
+
+        telemetry.update();
     }
-    /*
-     * Code to run ONCE when the driver hits START
-     */
+
+    // ==========================================
+    // ALLIANCE SELECTION
+    // ==========================================
+
+    private void updateAllianceSelection() {
+
+        if (gamepad1.x && !previousRedButton) {
+
+            selectedAlliance = Alliance.RED;
+        }
+
+        if (gamepad1.b && !previousBlueButton) {
+
+            selectedAlliance = Alliance.BLUE;
+        }
+
+        previousRedButton = gamepad1.x;
+
+        previousBlueButton = gamepad1.b;
+    }
+
+    private boolean isScoringTag(int id) {
+
+        if (selectedAlliance == Alliance.RED) {
+
+            return id >= RED_TAG_FIRST &&
+                   id <= RED_TAG_LAST;
+        }
+
+        return id >= BLUE_TAG_FIRST &&
+               id <= BLUE_TAG_LAST;
+    }
+
+    // ==========================================
+    // START
+    // ==========================================
+
     @Override
     public void start() {
-        robotHardware.launcherTargetVelocity = robotHardware.DEFAULT_LAUNCHER_VELOCITY;
+
+        robotHardware.launcherTargetVelocity =
+                robotHardware.DEFAULT_LAUNCHER_VELOCITY;
+
+        autoHiveEnabled = false;
+
+        previousAutoButton = gamepad1.a;
     }
 
-    /*
-     * Code to run REPEATEDLY after the driver hits START but before they hit STOP
-     */
+    // ==========================================
+    // LIMELIGHT VISION PROCESSING
+    // ==========================================
+
+    private void updateLimelight() {
+
+        targetVisible = false;
+
+        detectedTagID = -1;
+
+        targetZInches = Double.NaN;
+
+        targetArea = 0.0;
+
+        rawTX = 0.0;
+
+        correctedTX = 0.0;
+
+        LLStatus status = limelight.getStatus();
+
+        correctPipeline =
+                status != null &&
+                status.getPipelineIndex() == APRILTAG_PIPELINE;
+
+        if (!correctPipeline) {
+            return;
+        }
+
+        LLResult result = limelight.getLatestResult();
+
+        if (result == null || !result.isValid()) {
+            return;
+        }
+
+        List<LLResultTypes.FiducialResult> tags =
+                result.getFiducialResults();
+
+        if (tags == null || tags.isEmpty()) {
+            return;
+        }
+
+        LLResultTypes.FiducialResult bestTag = null;
+
+        // Find the largest visible tag from
+        // the selected alliance's scoring cell.
+
+        for (LLResultTypes.FiducialResult tag : tags) {
+
+            if (!isScoringTag(tag.getFiducialId())) {
+                continue;
+            }
+
+            if (bestTag == null ||
+                    tag.getTargetArea() > bestTag.getTargetArea()) {
+
+                bestTag = tag;
+            }
+        }
+
+        if (bestTag == null) {
+            return;
+        }
+
+        detectedTagID = bestTag.getFiducialId();
+
+        rawTX = bestTag.getTargetXDegrees();
+
+        targetArea = bestTag.getTargetArea();
+
+        TagCalibration calibration =
+                getTagCalibration(detectedTagID);
+
+        correctedTX =
+                rawTX + calibration.txCorrectionDegrees;
+
+        // Camera-space pose is reported in meters.
+        Pose3D targetPose =
+                bestTag.getTargetPoseCameraSpace();
+
+        if (targetPose != null) {
+
+            double cameraZ =
+                    targetPose.getPosition().z;
+
+            if (cameraZ > 0) {
+
+                targetZInches =
+                        cameraZ * 39.3701;
+            }
+        }
+
+        targetVisible = true;
+    }
+
+    // ==========================================
+    // AUTOMATIC MODE TOGGLE
+    // ==========================================
+
+    private void updateAutoToggle() {
+
+        if (gamepad1.a && !previousAutoButton) {
+
+            autoHiveEnabled = !autoHiveEnabled;
+        }
+
+        previousAutoButton = gamepad1.a;
+    }
+
+    // ==========================================
+    // MATH HELPER
+    // ==========================================
+
+    private double clip(
+            double value,
+            double minimum,
+            double maximum) {
+
+        return Math.max(
+                minimum,
+                Math.min(maximum, value)
+        );
+    }
+
+    // ==========================================
+    // AUTOMATIC HIVE ALIGNMENT
+    // ==========================================
+
+    private double calculateAlignmentTurn() {
+
+        if (!targetVisible) {
+            return 0.0;
+        }
+
+        if (Math.abs(correctedTX) <= TX_TOLERANCE) {
+            return 0.0;
+        }
+
+        double turn =
+                TURN_SIGN * correctedTX * TURN_KP;
+
+        return clip(
+                turn,
+                -MAX_TURN,
+                MAX_TURN
+        );
+    }
+
+    // ==========================================
+    // AUTOMATIC HIVE APPROACH
+    // ==========================================
+
+    private void updateAutomaticHiveApproach() {
+
+        if (!targetVisible) {
+
+            // Stop all automatic movement
+            // if the target disappears.
+
+            robotHardware.mecanumDrive(0, 0, 0);
+
+            telemetry.addData(
+                    "Auto Hive",
+                    "TARGET LOST - STOPPED"
+            );
+
+            return;
+        }
+
+        double turn = calculateAlignmentTurn();
+
+        double forward = 0.0;
+
+        TagCalibration calibration =
+                getTagCalibration(detectedTagID);
+
+        boolean distanceCalibrated =
+                !Double.isNaN(calibration.stopTagZInches) &&
+                calibration.stopTagZInches > 0;
+
+        // Only approach when the tag is reasonably centered.
+
+        if (Math.abs(correctedTX) <= MAX_TX_FOR_APPROACH &&
+                distanceCalibrated &&
+                !Double.isNaN(targetZInches)) {
+
+            double distanceError =
+                    targetZInches -
+                    calibration.stopTagZInches;
+
+            // Approach only.
+            // Never automatically reverse.
+
+            if (distanceError > 0) {
+
+                forward = clip(
+                        distanceError * DRIVE_KP,
+                        0,
+                        MAX_FORWARD
+                );
+            }
+        }
+
+        // Driver retains manual strafe control.
+        double strafe = gamepad1.left_stick_x;
+
+        // Driver can manually override automatic rotation.
+        if (Math.abs(gamepad1.right_stick_x) >
+                DRIVE_DEADBAND) {
+
+            turn = gamepad1.right_stick_x;
+        }
+
+        robotHardware.mecanumDrive(
+                forward,
+                strafe,
+                turn
+        );
+
+        telemetry.addData(
+                "Auto Hive",
+                "ACTIVE"
+        );
+
+        telemetry.addData(
+                "Auto Forward",
+                "%.2f",
+                forward
+        );
+
+        telemetry.addData(
+                "Auto Turn",
+                "%.2f",
+                turn
+        );
+
+        telemetry.addData(
+                "Distance Calibration",
+                distanceCalibrated ? "READY" : "NOT SET"
+        );
+    }
+
+    // ==========================================
+    // MAIN TELEOP LOOP
+    // ==========================================
+
     @Override
     public void loop() {
-        // limelightTelemetry();
-        /*
-         * Here we call a function called mecanumDrive. The mecanumDrive function takes the input from
-         * the joysticks, and applies power to the drive motors to move the robot as requested
-         * by the driver. Moving the left joystick forwards/back moves all motors forwards/back,
-         * moving the right joystick left/right rotates the robot clockwise or counterclockwise,
-         * and moving the left joystick left moves the motors in the right way to create a sideways
-         * "strafe" movement. Combinations of these inputs can be used to create more complex maneuvers.
-         * Note, moving the joystick forward on most gamepads results in a negative signal, so
-         * we invert it before passing it to the function.
-         */
-        robotHardware.mecanumDrive(-gamepad1.left_stick_y, gamepad1.left_stick_x, gamepad1.right_stick_x);
 
-        /*
-         * Set the intake power variable to equal the right trigger, minus the left trigger.
-         * Each trigger outputs a signal from 0-1, with 0 as fully released, and 1 fully depressed.
-         * This gives us proportional control of the intake speed. The speed increases as we pull
-         * the right trigger further. It's occasionally helpful to be able to reverse the intake,
-         * so we also factor in the left trigger. If the left trigger is fully depressed,
-         * the intakePower variable will be -1. If the right trigger is fully depressed, the variable
-         * will be 1. If the driver pulls both triggers, the intake will remain off.
-         * We use this technique (creating a variable, and setting it to our control inputs) to
-         * allow us to avoid setting the same motors/servos power more than once per loop. That can
-         * create erratic behavior.
-         */
-        robotHardware.intakePower = gamepad1.right_trigger - gamepad1.left_trigger;
+        // ======================================
+        // 1. AUTOMATIC MODE
+        // ======================================
+
+        updateAutoToggle();
+
+        // ======================================
+        // 2. LIMELIGHT
+        // ======================================
+
+        updateLimelight();
+
+        // ======================================
+        // 3. MECANUM DRIVE
+        // ======================================
+
+        if (autoHiveEnabled) {
+
+            updateAutomaticHiveApproach();
+
+        } else {
+
+            // Original driver-controlled mecanum drive.
+
+            robotHardware.mecanumDrive(
+                    -gamepad1.left_stick_y,
+                    gamepad1.left_stick_x,
+                    gamepad1.right_stick_x
+            );
+        }
+
+        // ======================================
+        // 4. INTAKE AND LAUNCHER
+        // ======================================
+
+        robotHardware.intakePower =
+                gamepad1.right_trigger -
+                gamepad1.left_trigger;
 
         robotHardware.launch(gamepad1);
 
-        /*
-         * Here we set our intake motor and servos to their intake power. The order of operations
-         * here is important though. The gamepad triggers define the starting point for the intake
-         * power variable in each loop of our code, but inside our launch function we also sometimes
-         * change the intake power. So we need to give our launch function a chance to modify the
-         * variable before we write it to our motor and servos.
-         */
+        // Keep intake commands within valid power limits.
 
-        robotHardware.intake.setPower(robotHardware.intakePower);
-        robotHardware.leftIntakeServo.setPower(robotHardware.intakePower);
-        robotHardware.rightIntakeServo.setPower(robotHardware.intakePower);
+        robotHardware.intakePower = clip(
+                robotHardware.intakePower,
+                -1.0,
+                1.0
+        );
 
-        /*
-         * Show motor powers on the Driver Station via telemetry.
-         */
-        telemetry.addData("Motors", "left (%.2f), right (%.2f)", robotHardware.leftFrontPower, robotHardware.rightFrontPower);
-        telemetry.addData("Triggers", "left (%.2f, right (%.2f)",gamepad1.left_trigger, gamepad1.right_trigger);
-        telemetry.addData("launcher", "%.2f", robotHardware.launcher.getVelocity());
-        telemetry.addData("launcher Target Velocity", robotHardware.launcherTargetVelocity);
+        robotHardware.intake.setPower(
+                robotHardware.intakePower
+        );
 
+        robotHardware.leftIntakeServo.setPower(
+                robotHardware.intakePower
+        );
 
+        robotHardware.rightIntakeServo.setPower(
+                robotHardware.intakePower
+        );
+
+        // ======================================
+        // 5. LIMELIGHT TELEMETRY
+        // ======================================
+
+        telemetry.addData(
+                "Alliance",
+                selectedAlliance
+        );
+
+        telemetry.addData(
+                "AprilTag Pipeline",
+                correctPipeline ? "ACTIVE" : "WRONG PIPELINE"
+        );
+
+        telemetry.addData(
+                "Auto Hive",
+                autoHiveEnabled ? "ENABLED" : "DISABLED"
+        );
+
+        if (targetVisible) {
+
+            telemetry.addData(
+                    "Hive Target",
+                    "DETECTED"
+            );
+
+            telemetry.addData(
+                    "AprilTag ID",
+                    detectedTagID
+            );
+
+            telemetry.addData(
+                    "Target Area",
+                    "%.2f%%",
+                    targetArea
+            );
+
+            telemetry.addData(
+                    "Raw TX",
+                    "%.2f degrees",
+                    rawTX
+            );
+
+            telemetry.addData(
+                    "Corrected TX",
+                    "%.2f degrees",
+                    correctedTX
+            );
+
+            telemetry.addData(
+                    "Camera Distance",
+                    "%.2f inches",
+                    targetZInches
+            );
+
+            telemetry.addData(
+                    "Alignment",
+                    Math.abs(correctedTX) <= TX_TOLERANCE
+                            ? "CENTERED"
+                            : "ALIGNING"
+            );
+
+        } else {
+
+            telemetry.addData(
+                    "Hive Target",
+                    "NOT DETECTED"
+            );
+        }
+
+        // ======================================
+        // 6. ORIGINAL ROBOT TELEMETRY
+        // ======================================
+
+        telemetry.addData(
+                "Left Motors",
+                "LF %.2f | LB %.2f",
+                robotHardware.leftFrontPower,
+                robotHardware.leftBackPower
+        );
+
+        telemetry.addData(
+                "Right Motors",
+                "RF %.2f | RB %.2f",
+                robotHardware.rightFrontPower,
+                robotHardware.rightBackPower
+        );
+
+        telemetry.addData(
+                "Launcher Velocity",
+                "%.1f",
+                robotHardware.launcher.getVelocity()
+        );
+
+        telemetry.addData(
+                "Launcher Target",
+                robotHardware.launcherTargetVelocity
+        );
+
+        telemetry.addData(
+                "Intake Power",
+                "%.2f",
+                robotHardware.intakePower
+        );
+
+        telemetry.update();
     }
 
-    /*
-     * Code to run ONCE after the driver hits STOP
-     */
+    // ==========================================
+    // STOP
+    // ==========================================
+
     @Override
     public void stop() {
+
+        if (limelight != null) {
+
+            limelight.stop();
+        }
+
+        if (robotHardware != null) {
+
+            robotHardware.mecanumDrive(0, 0, 0);
+
+            robotHardware.launcher.setVelocity(0);
+
+            robotHardware.intake.setPower(0);
+
+            robotHardware.leftIntakeServo.setPower(0);
+
+            robotHardware.rightIntakeServo.setPower(0);
+
+            robotHardware.windmillServo.setPower(0);
+        }
     }
-
-    void limelightTelemetry(){
-        LLResult result = limelight.getLatestResult();
-        if (result.isValid()) {
-
-            // Access Apriltag results
-            List<LLResultTypes.FiducialResult> fiducialResults = result.getFiducialResults();
-            fiducialResults.sort(Comparator.comparingInt(LLResultTypes.FiducialResult::getFiducialId));
-            for (LLResultTypes.FiducialResult fr : fiducialResults) {
-                telemetry.addData("Apriltag", "ID: %d, X: %.2f, Y: %.2f, A: %.2f", fr.getFiducialId(), fr.getTargetXDegrees(), fr.getTargetYDegrees(), fr.getCameraPoseTargetSpace());
-                //family is Apriltag Classic 36h11
-            }
-
-        }
-            }
-        }
+}

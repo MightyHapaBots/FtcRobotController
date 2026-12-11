@@ -32,7 +32,7 @@ public class RobotHardware {
      * in the launch() function to only run the windmill servo when the motor is spinning fast
      * enough to make a successful throw.
      */
-    public final int DEFAULT_LAUNCHER_VELOCITY = 1250; //2678 RPM
+    public final int DEFAULT_LAUNCHER_VELOCITY = 1180; //2678 RPM
     public final int LAUNCHER_VELOCITY_DELTA = 1;
 
     public int launcherTargetVelocity;
