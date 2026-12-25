@@ -573,13 +573,14 @@ public class BioBuzzTeleOp extends OpMode {
 
         // if left trigger is pressed then put windmill power to -1
 
-        if (gamepad1.left_bumper > 0) {
+        if (gamepad1.left_bumper) {
             robotHardware.windmillServo.setPower(-1);
         }
 
 
         robotHardware.intakePower =
-                gamepad1.right_trigger;
+                gamepad1.right_trigger -
+                        gamepad1.left_trigger;
 
         robotHardware.launch(gamepad1);
 

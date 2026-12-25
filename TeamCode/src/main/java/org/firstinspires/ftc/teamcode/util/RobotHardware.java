@@ -179,7 +179,7 @@ public class RobotHardware {
         if (gamepad1.right_bumper && launcher.getVelocity() > launcherTargetVelocity - 50) {
             windmillServo.setPower(1);
             intakePower += 0.5;
-        } else if (gamepad1.left_bumper == 0){
+        } else if (gamepad1.left_bumper) {
             windmillServo.setPower(0);
         }
     }
